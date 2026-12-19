@@ -1,0 +1,6 @@
+{
+  "name": "LifeTabs",
+  "description": "Local-first personal browsing memory and focus analytics Chrome Extension (Manifest V3).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

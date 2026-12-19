@@ -1,0 +1,41 @@
+# Architecture Overview
+
+## Layered Separation
+- **UI Surfaces (`src/surfaces/`, `src/components/`)**: Pure React components consuming state from Zustand (`src/store/useAppStore.ts`). Zero direct `chrome.*` or `db.*` calls inside UI components. Includes a responsive mobile navigation drawer for narrow viewports and keyboard-accessible modal dialogs (`Escape` + backdrop dismissal).
+- **Browser Abstraction (`src/services/browser/`)**:
+  - `BrowserDataProvider`: Unified contract implemented across both Chrome Extension and Browser Preview runtimes, covering consent/permission checks, initial history import & progress, collection pause/resume, paginated activity queries, domain detail queries, intelligence overrides, My Memory CRUD, My Universe graph queries, My Journey growth state, Discover feed/reports, LifeTabs AI conversations/settings, and validated full backup export/restore (`validateBackupImport`, `importLocalData`).
+  - `ChromeBrowserDataProvider`: Production MV3 provider backed by Chrome APIs (`permissions`, `history` when granted, `storage`, `activeTab` active-tab context, `runtime`) and Dexie IndexedDB. Uses non-mutating runtime reads for `activeTab` query fallbacks and `subscribeToUpdates()` over `chrome.runtime.onMessage`.
+  - `PreviewBrowserDataProvider`: Deterministic sample dataset used strictly outside Chrome extension runtimes, matching full Phase 1–10 parity including full archive export/validate/restore (`merge` and `replace` modes).
+- **Phase 2 Core Privacy & History Services**:
+  - `src/utils/url.ts`: Trackable URL checks, `isSafeHttpUrl()` external link sanitization, tracking parameter stripping, Zod domain exclusion validation, and local timezone date keys.
+  - `src/services/privacy/urlProcessor.ts`: URL normalization, credential/fragment stripping, expanded sensitive parameter filtering (`token`, `auth`, `password`, `api_key`, `jwt`, `bearer`, `oauth_token`, `client_secret`, `private_key`, `otp`, `pin`, `ssn`, `csrf`, `xsrf`, `nonce`, `recovery_token`, `reset_token`, `magic_link`, `auth_token`, etc.), sensitive path rejection, and exclusion rules.
+  - `src/services/history/historySyncService.ts`: Paginated `chrome.history` import (`250` items/page), checkpoint recovery, incremental `onVisited` capture, and `onVisitRemoved` deletion reconciliation.
+  - `src/services/history/domainService.ts`: Incremental domain aggregation and selective deletion recalculation.
+  - `src/services/analytics/sessionService.ts`: Deterministic 30-minute inactivity session grouping.
+  - `src/services/privacy/retentionService.ts`: Batched retention cleanup preserving pinned memories.
+- **Phase 3 Analytics Engine (`src/services/analytics/`)**:
+  - `analytics.service.ts`: Computes `DashboardSnapshot` and indexed, paginated `queryRecentActivityFromDB`.
+  - `daily-stats.service.ts`: Incremental daily stats rollup, selective date recalculation, and `O(N)` keyset-cursor (`where('id').above(lastId)`) `rebuildAllAggregatesFromVisits`.
+  - `comparison.service.ts`, `timeline.service.ts`, `category-analytics.service.ts`, `domain-analytics.service.ts`, `insights.service.ts`: Local-timezone bounds, gap-free hourly/daily timelines, category percentages/trends, top-site rankings, domain drawers, and grounded observations.
+- **Phase 4 Local Intelligence Engine (`src/services/intelligence/`)**:
+  - `IntelligenceProvider.ts` & `LocalRuleBasedProvider.ts`: Clean offline-only provider abstraction (`isLocalOnly = true`).
+  - `domain-rules.service.ts`, `keyword-classifier.service.ts`, `confidence.service.ts`, `categorization.service.ts`: 15-category multi-signal classification with calibrated confidence and explanations.
+  - `topic-normalization.service.ts`, `topic-extraction.service.ts`, `interest-analysis.service.ts`: Canonical topic extraction, parent hierarchies, recurring/emerging/conservative declining trends, Shannon exploration entropy, and co-occurrences.
+  - `intelligence-orchestrator.service.ts`: Checkpointed incremental batch processor (`BATCH_SIZE = 250`, `db.visits.bulkUpdate`, optional `maxVisits` bound for responsive lazy UI catch-up, `AbortSignal` resumable) and domain reprocessing on user feedback.
+- **Phase 5 My Memory & Personal Knowledge Base (`src/services/memory/`, `src/components/memory/`)**:
+  - Normalized Dexie v6 CRUD (`savedMemories`, `memoryNotes`, `memoryTags`, `memoryTagRelations`, `memoryCollections`), LRU-cached cursor search, relevance ranking, related memories, and rediscovery shelves.
+- **Phase 6 My Universe — Visual Knowledge Graph (`src/services/universe/`, `src/components/universe/`)**:
+  - Deduplicated graph builder across Dexie categories, topics, domains, pages, and memories, with D3 (`d3-force`, `d3-zoom`, `d3-drag`) layout, Focus Mode, hover highlights, reduced-motion static settle, and accessible directory view.
+- **Phase 7 My Journey — Gamification & Digital Growth (`src/services/journey/`, `src/components/journey/`)**:
+  - Local-timezone `ExplorationDay` scoring (`0–4`), qualifying streaks, 18 rule-driven achievements, milestones, timeline, weekly/monthly summaries, and non-destructive reset.
+- **Phase 8 Discover — Personalized Discoveries & Weekly Intelligence (`src/services/discover/`, `src/components/discover/`)**:
+  - Trending topics, new discoveries, rediscoveries, connected interests, feedback affinity re-ranking, weekly/monthly intelligence reports, and retention pruning.
+- **Phase 9 LifeTabs AI — Personal Browsing Assistant (`src/services/assistant/`, `src/components/assistant/`)**:
+  - Offline-first 11-intent NLP query planner, indexed context retrieval, source-ID verification, centralized `isSafeHttpUrl` link checks, prompt-injection sanitization, and explicit opt-in optional cloud synthesis with zero bundled secrets.
+- **Phase 10 Backup & Recovery Engine (`src/services/backup/backup.service.ts`)**:
+  - Strict Zod schema validation (`LifeTabsBackupArchiveSchema`), `validateLifeTabsBackup()` dry-run inspection (counts, warnings, skipped unsafe item counts), and `importLifeTabsBackupToDB()` supporting `merge` (preserving existing items and merging collections/tags cleanly) and `replace` (atomic replacement of user data tables with automatic aggregate rebuild). Filters unsafe URLs (`javascript:`, `data:`, `file:`, `chrome:`, etc.) and enforces sensitive parameter stripping during import.
+- **MV3 Service Worker (`src/background/serviceWorker.ts`)**:
+  - Event-driven setup across both `runtime.onInstalled` and `runtime.onStartup` with idempotent alarm scheduling (`lifetabs_retention_cleanup`, `lifetabs_discover_refresh`).
+  - Dynamically binds `chrome.history.onVisited` and `chrome.history.onVisitRemoved` listeners only when optional `history` permission is granted (via `permissions.onAdded` / `permissions.onRemoved`).
+  - Verifies `sender?.id === chrome.runtime.id` on `runtime.onMessage` IPC before performing background actions or broadcasting updates.
+  - Compiled into standalone ESM `dist/background.js` with `sourcemap: false`.

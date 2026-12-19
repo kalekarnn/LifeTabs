@@ -1,0 +1,122 @@
+{
+  "datasetVersion": "1.1.0",
+  "evaluatedAt": "2026-12-19T00:51:23.507Z",
+  "runsPerTask": 1,
+  "configuration": {
+    "geminiModelId": "gemini-helium",
+    "comparisonModelId": null,
+    "pricingConfigured": false
+  },
+  "limitations": [
+    "Uses deterministic synthetic browsing data; does not reflect real user history distributions.",
+    "Cost estimates are reported only when both actual token usage and documented per-million pricing rates are supplied.",
+    "No second model is claimed evaluated unless credentials are configured and live runs complete successfully."
+  ],
+  "models": [
+    {
+      "modelId": "gemini-helium",
+      "status": "measured",
+      "runsPerTask": 1,
+      "totalAttempts": 8,
+      "taskSuccessRate": 1,
+      "validJsonRate": 1,
+      "schemaValidationRate": 1,
+      "avgLatencyMs": 32580.21,
+      "medianLatencyMs": 26887.15,
+      "avgTokens": 2075.5,
+      "estimatedCostUsd": null,
+      "retryRate": 0,
+      "finalFailureRate": 0
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "summarize_recent_activity",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 24392.13,
+      "totalTokens": 2319,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "identify_major_interests",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 17438.67,
+      "totalTokens": 1891,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "identify_emerging_interests",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 34270.91,
+      "totalTokens": 1946,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "find_saved_memories",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 30763.75,
+      "totalTokens": 2202,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "recommend_next_topics",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 113165.22,
+      "totalTokens": 2063,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "evidence_only_answer",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 6476.7,
+      "totalTokens": 2285,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "insufficient_evidence",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 4752.14,
+      "totalTokens": 1524,
+      "detail": "Met task and strict schema criteria."
+    },
+    {
+      "taskId": "valid_json_schema",
+      "modelId": "gemini-helium",
+      "passed": true,
+      "validJson": true,
+      "schemaValid": true,
+      "retriesUsed": 0,
+      "latencyMs": 29382.16,
+      "totalTokens": 2374,
+      "detail": "Met task and strict schema criteria."
+    }
+  ]
+}
