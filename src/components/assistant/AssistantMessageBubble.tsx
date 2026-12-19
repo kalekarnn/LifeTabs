@@ -1,4 +1,4 @@
-import { Check, Copy, RotateCcw } from 'lucide-react';
+import { Check, Code2, Copy, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import type { ConversationMessage, SaveMemoryInput } from '../../types/lifetabs';
 import { formatTimeOfDay } from '../shared/Formatters';
@@ -24,6 +24,7 @@ export function AssistantMessageBubble({
   onSaveMemory,
 }: AssistantMessageBubbleProps) {
   const [copied, setCopied] = useState(false);
+  const [showJson, setShowJson] = useState(false);
 
   if (message.role === 'user') {
     return (
@@ -41,6 +42,19 @@ export function AssistantMessageBubble({
   const meta = message.metadata;
   const sections = meta?.sections ?? [];
   const sources = message.sources ?? [];
+  const isCloudValidated = meta?.modeUsed === 'optional_ai' && !meta?.fallbackUsed;
+
+  const structuredPayload = {
+    status: meta?.error
+      ? 'error'
+      : meta?.insufficientData
+        ? 'insufficient_evidence'
+        : 'success',
+    answer: message.content,
+    insights: meta?.structuredHighlights ?? [],
+    suggestedActions: meta?.followUpSuggestions ?? [],
+    sources: sources.map((s) => s.id),
+  };
 
   const handleCopy = async () => {
     try {
@@ -100,6 +114,20 @@ export function AssistantMessageBubble({
           <div className="flex items-center gap-3">
             <button
               type="button"
+              onClick={() => setShowJson((prev) => !prev)}
+              aria-expanded={showJson}
+              className={`inline-flex items-center gap-1 text-[11px] transition-colors ${
+                showJson
+                  ? 'text-emerald-300'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <Code2 className="w-3 h-3" />
+              <span>{showJson ? 'Hide JSON' : 'View JSON'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleCopy()}
               className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors"
             >
@@ -135,6 +163,32 @@ export function AssistantMessageBubble({
           <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
             {meta.fallbackReason}
           </p>
+        )}
+
+        {/* Collapsible schema-validated JSON payload */}
+        {showJson && (
+          <div className="rounded-lg border border-white/[0.08] bg-[#08090D] p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                className={`text-[10px] font-mono uppercase tracking-wider ${
+                  isCloudValidated ? 'text-emerald-300/90' : 'text-zinc-400'
+                }`}
+              >
+                {isCloudValidated
+                  ? 'Validated Gemini JSON Response'
+                  : 'Structured Local JSON Response'}
+              </p>
+              <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                strict 5-field schema ·{' '}
+                {typeof meta?.validationRetries === 'number'
+                  ? `${meta.validationRetries} ${meta.validationRetries === 1 ? 'retry' : 'retries'}`
+                  : '0 retries'}
+              </span>
+            </div>
+            <pre className="text-[11px] font-mono text-zinc-200 overflow-x-auto leading-relaxed whitespace-pre-wrap break-words">
+              {JSON.stringify(structuredPayload, null, 2)}
+            </pre>
+          </div>
         )}
 
         {/* Primary grounded answer */}

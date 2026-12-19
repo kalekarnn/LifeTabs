@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { GoogleGenAI } from '@google/genai';
@@ -16,6 +17,13 @@ import {
   type ValidationRetryFeedback,
 } from './src/services/assistant/structured-output.service';
 import type { AssistantSourceReference } from './src/services/assistant/assistant.types';
+import {
+  formatBenchmarkMarkdown,
+  formatBenchmarkPrompt,
+  runModelBenchmark,
+  type BenchmarkModelAdapter,
+} from './src/services/assistant/evaluation/eval-runner';
+import type { ModelBenchmarkReport } from './src/services/assistant/evaluation/eval-metrics';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -614,6 +622,170 @@ async function createApp() {
       }
     } finally {
       clearTimeout(timeoutHandle);
+    }
+  });
+
+  // ============================================================
+  // AI Model Benchmark Endpoints (synthetic dataset only)
+  // ============================================================
+  const benchmarkDir = path.resolve(process.cwd(), 'evaluation/results');
+  const benchmarkLatestJsonPath = path.join(benchmarkDir, 'latest.json');
+  const benchmarkLatestMdPath = path.join(benchmarkDir, 'latest.md');
+  const benchmarkHistoryPath = path.join(benchmarkDir, 'history.json');
+
+  const BenchmarkRunRequestSchema = z.object({
+    modelId: z.string().min(1).max(80),
+    runsPerTask: z.number().int().min(1).max(3).default(1),
+  });
+
+  const benchmarkIpLog = new Map<string, number[]>();
+  function checkBenchmarkRateLimit(req: Request, res: Response, next: NextFunction): void {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const recent = (benchmarkIpLog.get(clientIp) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+    if (recent.length >= 6) {
+      res.status(429).json({
+        ok: false,
+        code: 'rate_limit',
+        error: 'Benchmark rate limit reached (max 6 runs per minute). Please wait briefly.',
+      });
+      return;
+    }
+    recent.push(now);
+    benchmarkIpLog.set(clientIp, recent);
+    next();
+  }
+
+  function loadBenchmarkHistory(): ModelBenchmarkReport[] {
+    fs.mkdirSync(benchmarkDir, { recursive: true });
+    if (fs.existsSync(benchmarkHistoryPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(benchmarkHistoryPath, 'utf-8'));
+        if (Array.isArray(parsed)) return parsed as ModelBenchmarkReport[];
+      } catch {
+        // Fall through to latest.json seed
+      }
+    }
+    if (fs.existsSync(benchmarkLatestJsonPath)) {
+      try {
+        const latest = JSON.parse(fs.readFileSync(benchmarkLatestJsonPath, 'utf-8')) as ModelBenchmarkReport;
+        if (latest && Array.isArray(latest.models)) {
+          return [latest];
+        }
+      } catch {
+        // Empty history
+      }
+    }
+    return [];
+  }
+
+  function saveBenchmarkHistory(reports: ModelBenchmarkReport[]): void {
+    fs.mkdirSync(benchmarkDir, { recursive: true });
+    fs.writeFileSync(benchmarkHistoryPath, JSON.stringify(reports, null, 2), 'utf-8');
+  }
+
+  app.get('/api/assistant/benchmark/results', (_req, res) => {
+    const history = loadBenchmarkHistory();
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      supportedModels: SUPPORTED_GEMINI_MODELS.map((m) => ({
+        id: m.id,
+        label: m.label,
+        description: m.description,
+      })),
+      reports: history,
+    });
+  });
+
+  app.delete('/api/assistant/benchmark/results', (_req, res) => {
+    saveBenchmarkHistory([]);
+    res.json({ ok: true, reports: [] });
+  });
+
+  app.post('/api/assistant/benchmark/run', checkBenchmarkRateLimit, async (req, res) => {
+    const parsed = BenchmarkRunRequestSchema.safeParse(req.body);
+    if (!parsed.success || !ALLOWED_MODEL_IDS.has(parsed.data.modelId)) {
+      res.status(400).json({
+        ok: false,
+        code: 'validation',
+        error: 'Invalid benchmark request or unsupported model ID.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        ok: false,
+        code: 'unconfigured',
+        error: 'GEMINI_API_KEY is not configured in the server environment.',
+      });
+      return;
+    }
+
+    const modelId = parsed.data.modelId as GeminiModelId;
+    const adapter: BenchmarkModelAdapter = {
+      modelId,
+      isConfigured: () => true,
+      invoke: async (task, retryReason) => {
+        const interaction = await ai.interactions.create({
+          model: modelId,
+          input: formatBenchmarkPrompt(task, retryReason),
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: STRUCTURED_ASSISTANT_JSON_SCHEMA as unknown as Record<string, unknown>,
+          },
+        });
+        const usage = (interaction as { usage?: Record<string, unknown> }).usage;
+        const inputTokens =
+          typeof usage?.total_input_tokens === 'number' ? usage.total_input_tokens : undefined;
+        const outputTokens =
+          typeof usage?.total_output_tokens === 'number' ? usage.total_output_tokens : undefined;
+        const totalTokens =
+          typeof usage?.total_tokens === 'number'
+            ? usage.total_tokens
+            : inputTokens !== undefined && outputTokens !== undefined
+              ? inputTokens + outputTokens
+              : undefined;
+        return {
+          rawText: interaction.output_text ?? '',
+          inputTokens,
+          outputTokens,
+          totalTokens,
+        };
+      },
+    };
+
+    try {
+      const report = await runModelBenchmark({
+        geminiAdapter: adapter,
+        runsPerTask: parsed.data.runsPerTask,
+        target: 'gemini',
+      });
+
+      const existing = loadBenchmarkHistory().filter(
+        (r) => r.models[0]?.modelId !== modelId
+      );
+      const updated = [report, ...existing];
+      saveBenchmarkHistory(updated);
+      fs.writeFileSync(benchmarkLatestJsonPath, JSON.stringify(report, null, 2), 'utf-8');
+      fs.writeFileSync(benchmarkLatestMdPath, formatBenchmarkMarkdown(report), 'utf-8');
+
+      res.json({
+        ok: true,
+        report,
+        reports: updated,
+      });
+    } catch (err) {
+      const mapped = mapUpstreamError(err);
+      res.status(mapped.status).json({
+        ok: false,
+        code: mapped.code,
+        error: mapped.message,
+      });
     }
   });
 

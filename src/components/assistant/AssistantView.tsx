@@ -1,4 +1,4 @@
-import { ArrowUp, MessageSquareText, SlidersHorizontal, Square, X } from 'lucide-react';
+import { ArrowUp, BarChart3, MessageSquareText, SlidersHorizontal, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type {
   AssistantSettings,
@@ -6,6 +6,7 @@ import type {
   SaveMemoryInput,
 } from '../../types/lifetabs';
 import { Button } from '../ui/Button';
+import { AIBenchmarkPanel } from './AIBenchmarkPanel';
 import { AssistantMessageBubble } from './AssistantMessageBubble';
 import { AssistantSettingsModal } from './AssistantSettingsModal';
 import { ConversationList } from './ConversationList';
@@ -57,6 +58,7 @@ export function AssistantView({
 }: AssistantViewProps) {
   const [input, setInput] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'chat' | 'benchmark'>('chat');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const messages = workspace?.messages ?? [];
@@ -120,8 +122,34 @@ export function AssistantView({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {settings && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#0E1017] p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'chat'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              <span>Chat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('benchmark')}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'benchmark'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>AI Benchmark</span>
+            </button>
+          </div>
+          {settings && activeTab === 'chat' && (
             <span className="text-[11px] font-mono text-zinc-400">
               {settings.cloudAiEnabled
                 ? `Mode: Optional AI (${settings.modelId ?? 'gemini-helium'})`
@@ -141,6 +169,10 @@ export function AssistantView({
         </div>
       )}
 
+      {activeTab === 'benchmark' ? (
+        <AIBenchmarkPanel />
+      ) : (
+      <>
       {/* Main Split Workspace */}
       <div className="flex flex-col lg:flex-row gap-5 items-stretch">
         <ConversationList
@@ -359,6 +391,8 @@ export function AssistantView({
           </form>
         </section>
       </div>
+      </>
+      )}
 
       {settings && (
         <AssistantSettingsModal
